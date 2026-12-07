@@ -1,0 +1,57 @@
+name: Track Frappe HR v15 releases
+
+on:
+  schedule:
+    - cron: "17 14 1 * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/track-version-15-upstream.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  compare-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: version-15
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare the latest stable upstream release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          upstream_release=$(
+            gh api --paginate 'repos/frappe/hrms/releases?per_page=100' \
+              --jq '.[] | select(.draft == false and .prerelease == false and (.tag_name | test("^v15\\.[0-9]+\\.[0-9]+$"))) | .tag_name' \
+              | sort -V | tail -n 1
+          )
+          if [[ -z "$upstream_release" ]]; then
+            echo "No published stable Frappe HR v15 release was found."
+            exit 1
+          fi
+
+          git fetch --no-tags https://github.com/frappe/hrms.git "refs/tags/$upstream_release"
+          fork_commit=$(git rev-parse HEAD)
+          upstream_commit=$(git rev-parse 'FETCH_HEAD^{commit}')
+          {
+            echo '## Frappe HR v15 upstream check'
+            printf '\n- openHR version-15 commit `%s`\n' "$fork_commit"
+            printf -- '- Upstream [%s](https://github.com/frappe/hrms/releases/tag/%s), commit `%s`\n\n' \
+              "$upstream_release" "$upstream_release" "$upstream_commit"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if git merge-base --is-ancestor "$upstream_commit" "$fork_commit"; then
+            echo "The fork already contains this release." >> "$GITHUB_STEP_SUMMARY"
+          elif git merge-tree --write-tree --name-only "$fork_commit" "$upstream_commit"; then
+            echo "The merge check passed. Use the commits above for a maintenance pull request to version-15 and run its CI." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "The merge check failed. Review the merge output before opening a maintenance pull request." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
