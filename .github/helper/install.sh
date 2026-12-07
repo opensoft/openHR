@@ -42,6 +42,11 @@ install_whktml &
 
 cd ~/frappe-bench || exit
 
+# Bench initializes the root frontend. Lending also builds against Frappe Studio.
+if [[ -f apps/frappe/studio/frontend/yarn.lock ]]; then
+    yarn --cwd apps/frappe/studio/frontend install --frozen-lockfile --production=false --ignore-scripts
+fi
+
 sed -i 's/watch:/# watch:/g' Procfile
 sed -i 's/schedule:/# schedule:/g' Procfile
 sed -i 's/socketio:/# socketio:/g' Procfile
